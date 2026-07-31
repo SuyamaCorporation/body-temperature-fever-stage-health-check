@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>体温・発熱段階別健康チェッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-red-50 min-h-screen">
+<div class="max-w-3xl mx-auto p-4">
+  <h1 class="text-2xl font-bold text-red-700 mb-2">体温・発熱段階別健康チェッカー</h1>
+  <p class="text-gray-500 text-sm mb-5">体温と年齢区分を入力して、発熱段階と対処法を確認してください</p>
+
+  <!-- 入力 -->
+  <div class="bg-white rounded-xl shadow p-5 mb-5">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+      <div>
+        <label class="block text-sm font-semibold text-gray-700 mb-2" for="temperature">体温（℃）</label>
+        <div class="flex items-center gap-2">
+          <input type="number" id="temperature" min="34" max="43" step="0.1" value="36.5" class="w-32 border rounded-lg px-3 py-2 text-lg font-bold text-center focus:outline-none focus:ring-2 focus:ring-red-400" aria-label="体温（℃）">
+          <span class="text-gray-500">℃</span>
+        </div>
+        <input type="range" id="tempSlider" min="34" max="43" step="0.1" value="36.5" class="w-full mt-2 accent-red-500" oninput="syncTemp(this.value)" aria-label="体温スライダー">
+        <div class="flex justify-between text-xs text-gray-400 mt-1">
+          <span>34℃</span><span>37℃</span><span>40℃</span><span>43℃</span>
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-semibold text-gray-700 mb-2" for="ageGroup">年齢区分</label>
+        <select id="ageGroup" onchange="checkFever()" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" aria-label="年齢区分">
+          <option value="infant">乳幼児（0〜3歳）</option>
+          <option value="child">小児（4〜12歳）</option>
+          <option value="adult" selected>成人（13〜64歳）</option>
+          <option value="elderly">高齢者（65歳以上）</option>
+        </select>
+      </div>
+    </div>
+    <button onclick="checkFever()" class="bg-red-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-red-700 transition" aria-label="発熱チェックを実行する">チェックする</button>
+  </div>
+
+  <!-- 判定結果 -->
+  <div id="result" class="mb-5"></div>
+
+  <!-- 解熱剤カウントダウン -->
+  <div class="bg-white rounded-xl shadow p-5 mb-5">
+    <h2 class="text-base font-semibold text-gray-700 mb-3">解熱剤 効果持続時間カウントダウン</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+      <div>
+        <label class="block text-xs text-gray-500 mb-1" for="medicine">解熱剤の種類</label>
+        <select id="medicine" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" aria-label="解熱剤の種類">
+          <option value="ibuprofen">イブプロフェン（6〜8時間）</option>
+          <option value="acetaminophen">アセトアミノフェン（4〜6時間）</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-gray-500 mb-1" for="medTime">服用時刻</label>
+        <input type="time" id="medTime" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" aria-label="解熱剤の服用時刻">
+      </div>
+    </div>
+    <button onclick="startCountdown()" class="bg-orange-500 text-white px-5 py-2 rounded-lg text-sm font-semibold hover:bg-orange-600 transition" aria-label="カウントダウンを開始する">カウントダウン開始</button>
+    <div id="countdownDisplay" class="mt-4 hidden">
+      <div id="cdText" class="text-center text-xl font-bold text-orange-700"></div>
+      <div id="cdBar" class="mt-2 h-3 rounded-full bg-gray-200 overflow-hidden"><div id="cdFill" class="h-3 rounded-full transition-all" style="width:100%;background:#22c55e"></div></div>
+      <div id="cdNote" class="text-xs text-gray-400 mt-1 text-center"></div>
+    </div>
+  </div>
+
+  <!-- 過去記録 -->
+  <div class="bg-white rounded-xl shadow p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-base font-semibold text-gray-700">過去の測定記録</h2>
+      <button onclick="clearRecords()" class="text-xs text-red-400 hover:text-red-600" aria-label="記録を全削除する">全削除</button>
+    </div>
+    <div id="recordList" class="space-y-2"></div>
+    <p id="recordEmpty" class="text-gray-400 text-sm text-center py-2">記録がありません</p>
+  </div>
+</div>
+
+<script>
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+const STAGES = {
+  adult: [
+    { label: '平熱', range: [0, 37.5], color: 'bg-green-100 text-green-800 border-green-300', icon: '✅',
+      care: '問題ありません。水分補給を継続してください。', visit: '受診不要' },
+    { label: '微熱', range: [37.5, 38.0], color: 'bg-yellow-100 text-yellow-800 border-yellow-300', icon: '⚠️',
+      care: '安静にして十分な水分・栄養補給を。解熱剤は基本的に不要ですが、つらければ服用可。', visit: '2〜3日続く場合は受診を検討' },
+    { label: '中程度の発熱', range: [38.0, 39.0], color: 'bg-orange-100 text-orange-800 border-orange-300', icon: '🌡️',
+      care: '安静・水分補給を徹底。アセトアミノフェン（カロナール等）の服用を検討。薄着にして熱の放散を促す。', visit: '翌日まで続く場合・他の症状がある場合は受診' },
+    { label: '高熱', range: [39.0, 40.0], color: 'bg-red-100 text-red-800 border-red-300', icon: '🔴',
+      care: '解熱剤（イブプロフェンまたはアセトアミノフェン）を服用。水分補給を怠らないこと。脱水に注意。氷嚢・冷却シートで体を冷やす。', visit: '24時間以内に受診を強く推奨' },
+    { label: '超高熱（危険）', range: [40.0, Infinity], color: 'bg-red-900 text-white border-red-700', icon: '🚨',
+      care: '危険な状態です。直ちに冷却処置を行い、救急医療機関を受診または救急車を要請してください。', visit: '即座に救急受診' },
+  ],
+  infant: [
+    { label: '平熱', range: [0, 37.5], color: 'bg-green-100 text-green-800 border-green-300', icon: '✅', care: '正常範囲です。', visit: '受診不要' },
+    { label: '微熱', range: [37.5, 38.0], color: 'bg-yellow-100 text-yellow-800 border-yellow-300', icon: '⚠️', care: '水分補給を増やし、様子を観察。ぐったりしていたらすぐ受診を。', visit: '半日様子見て改善なければ受診' },
+    { label: '発熱', range: [38.0, 39.0], color: 'bg-orange-100 text-orange-800 border-orange-300', icon: '🌡️', care: 'アセトアミノフェンシロップ（医師処方）を使用。水分補給・薄着に。', visit: '速やかに小児科受診を推奨' },
+    { label: '高熱', range: [39.0, Infinity], color: 'bg-red-100 text-red-800 border-red-300', icon: '🔴', care: '乳幼児の高熱は危険。直ちに冷却し医療機関を受診。けいれんに注意。', visit: '即座に小児科・救急受診' },
+  ],
+  child: [
+    { label: '平熱', range: [0, 37.5], color: 'bg-green-100 text-green-800 border-green-300', icon: '✅', care: '正常範囲です。', visit: '受診不要' },
+    { label: '微熱', range: [37.5, 38.0], color: 'bg-yellow-100 text-yellow-800 border-yellow-300', icon: '⚠️', care: '安静・水分補給。学校は休ませましょう。', visit: '2日続くなら受診' },
+    { label: '中程度の発熱', range: [38.0, 39.0], color: 'bg-orange-100 text-orange-800 border-orange-300', icon: '🌡️', care: 'アセトアミノフェン（体重換算で適量）服用。水分補給必須。', visit: '翌日受診を推奨' },
+    { label: '高熱', range: [39.0, 40.0], color: 'bg-red-100 text-red-800 border-red-300', icon: '🔴', care: '解熱剤使用・冷却。小児科に連絡して指示を仰ぐ。', visit: '当日中に受診' },
+    { label: '超高熱（危険）', range: [40.0, Infinity], color: 'bg-red-900 text-white border-red-700', icon: '🚨', care: '至急冷却。救急医療機関を受診。', visit: '即座に救急受診' },
+  ],
+  elderly: [
+    { label: '平熱', range: [0, 37.0], color: 'bg-green-100 text-green-800 border-green-300', icon: '✅', care: '正常範囲です。', visit: '受診不要' },
+    { label: '微熱', range: [37.0, 37.5], color: 'bg-yellow-100 text-yellow-800 border-yellow-300', icon: '⚠️', care: '高齢者は微熱でも重症化リスクあり。水分補給・安静を。かかりつけ医に相談を。', visit: '翌日受診推奨' },
+    { label: '発熱', range: [37.5, 38.5], color: 'bg-orange-100 text-orange-800 border-orange-300', icon: '🌡️', care: '脱水リスクが高い。解熱剤はかかりつけ医に確認してから。意識状態を監視。', visit: '当日受診推奨' },
+    { label: '高熱（危険）', range: [38.5, Infinity], color: 'bg-red-100 text-red-800 border-red-300', icon: '🔴', care: '高齢者の高熱は緊急事態。すぐに家族・医療機関に連絡。', visit: '即座に受診・救急連絡' },
+  ],
+};
+
+let cdInterval = null;
+
+function syncTemp(val) {
+  document.getElementById('temperature').value = parseFloat(val).toFixed(1);
+  checkFever();
+}
+
+document.getElementById('temperature').addEventListener('input', function() {
+  const v = Math.min(Math.max(parseFloat(this.value) || 36.5, 34), 43);
+  document.getElementById('tempSlider').value = v;
+  checkFever();
+});
+
+function getStage(temp, ageGroup) {
+  const stages = STAGES[ageGroup] || STAGES.adult;
+  return stages.find(s => temp >= s.range[0] && temp < s.range[1]) || stages[stages.length - 1];
+}
+
+function checkFever() {
+  const temp = parseFloat(document.getElementById('temperature').value) || 36.5;
+  const ageGroup = document.getElementById('ageGroup').value;
+  const stage = getStage(temp, ageGroup);
+
+  document.getElementById('result').innerHTML = `
+    <div class="rounded-xl border-2 p-5 ${stage.color}">
+      <div class="text-3xl mb-2">${stage.icon}</div>
+      <div class="text-2xl font-bold mb-1">${escapeHtml(stage.label)}</div>
+      <div class="text-lg mb-3">${escapeHtml(String(temp))}℃</div>
+      <div class="bg-white bg-opacity-60 rounded-lg p-3 mb-3 text-sm font-medium">
+        <div class="font-semibold mb-1">対処法</div>
+        <div>${escapeHtml(stage.care)}</div>
+      </div>
+      <div class="bg-white bg-opacity-60 rounded-lg p-3 text-sm">
+        <div class="font-semibold mb-1">受診目安</div>
+        <div>${escapeHtml(stage.visit)}</div>
+      </div>
+    </div>`;
+
+  // Save record
+  const records = getRecords();
+  records.unshift({ temp, ageGroup, label: stage.label, time: new Date().toISOString() });
+  if (records.length > 20) records.pop();
+  localStorage.setItem('fever_records', JSON.stringify(records));
+  renderRecords();
+}
+
+function getRecords() {
+  return JSON.parse(localStorage.getItem('fever_records') || '[]');
+}
+
+function renderRecords() {
+  const records = getRecords();
+  const list = document.getElementById('recordList');
+  const empty = document.getElementById('recordEmpty');
+  list.innerHTML = '';
+  if (records.length === 0) { empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+  records.slice(0, 10).forEach(r => {
+    const d = new Date(r.time);
+    const timeStr = d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const div = document.createElement('div');
+    div.className = 'flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm';
+    div.innerHTML = `<span class="text-gray-500 text-xs">${escapeHtml(timeStr)}</span>
+      <span class="font-bold text-red-700">${escapeHtml(String(r.temp))}℃</span>
+      <span class="text-gray-600">${escapeHtml(r.label)}</span>`;
+    list.appendChild(div);
+  });
+}
+
+function clearRecords() {
+  localStorage.removeItem('fever_records');
+  renderRecords();
+}
+
+function startCountdown() {
+  const med = document.getElementById('medicine').value;
+  const timeInput = document.getElementById('medTime').value;
+  if (!timeInput) { alert('服用時刻を入力してください'); return; }
+
+  const durations = { ibuprofen: 7 * 3600 * 1000, acetaminophen: 5 * 3600 * 1000 };
+  const duration = durations[med];
+  const [h, m] = timeInput.split(':').map(Number);
+  const taken = new Date();
+  taken.setHours(h, m, 0, 0);
+  const expiry = new Date(taken.getTime() + duration);
+
+  document.getElementById('countdownDisplay').classList.remove('hidden');
+
+  if (cdInterval) clearInterval(cdInterval);
+  cdInterval = setInterval(() => {
+    const now = new Date();
+    const remaining = expiry - now;
+    if (remaining <= 0) {
+      clearInterval(cdInterval);
+      document.getElementById('cdText').textContent = '効果切れ・次回服用可能';
+      document.getElementById('cdFill').style.width = '0%';
+      document.getElementById('cdNote').textContent = '適切な間隔をあけて服用してください';
+      return;
+    }
+    const totalSec = duration / 1000;
+    const remSec = remaining / 1000;
+    const pct = (remSec / totalSec) * 100;
+    const rh = Math.floor(remSec / 3600);
+    const rm = Math.floor((remSec % 3600) / 60);
+    const rs = Math.floor(remSec % 60);
+    document.getElementById('cdText').textContent = `残り ${rh}時間 ${rm}分 ${rs}秒`;
+    document.getElementById('cdFill').style.width = pct + '%';
+    document.getElementById('cdFill').style.background = pct > 50 ? '#22c55e' : pct > 25 ? '#f59e0b' : '#ef4444';
+    document.getElementById('cdNote').textContent = `次回服用可能：${expiry.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}`;
+  }, 1000);
+}
+
+// Init time input
+const now = new Date();
+document.getElementById('medTime').value = now.toTimeString().slice(0, 5);
+
+checkFever();
+renderRecords();
+</script>
+</body>
+</html>
